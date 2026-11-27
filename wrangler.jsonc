@@ -1,28 +1,28 @@
 
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "gplast-ongoing-mcp",
+  "name": "gplast-ongoing-mcp-test",
   "main": "src/index.ts",
   "compatibility_date": "2026-03-10",
   "compatibility_flags": ["nodejs_compat"],
 
   "vars": {
-  "MCP_RESOURCE": "https://gplast-ongoing-mcp.paul-andersson.workers.dev/mcp",
-  "ALLOWED_EMAIL": "paul.andersson@gplast.se",
-  "ORDERLOOKUP_URL": "https://gplast-ongoing-orderlookup.paul-andersson.workers.dev"
+    "MCP_RESOURCE": "https://gplast-ongoing-mcp-test.paul-andersson.workers.dev/mcp",
+    "ALLOWED_EMAIL": "paul.andersson@gplast.se",
+    "ORDERLOOKUP_URL": "https://gplast-ongoing-orderlookup-test.paul-andersson.workers.dev"
   },
 
   "services": [
     {
       "binding": "ORDERLOOKUP",
-      "service": "gplast-ongoing-orderlookup"
+      "service": "gplast-ongoing-orderlookup-test"
     }
   ],
 
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      "id": "230f04b9fe6742b38fe36b86d2606653"
+      "id": "f040a29212604b91b52e5dd491d34972"
     }
   ],
 
