@@ -9,24 +9,62 @@ import type { Props } from "./workers-oauth-utils";
 
 function createServer() {
   const server = new McpServer({
-    name: "GP-Last Ongoing WMS",
-    version: "1.0.1",
+    name: "GP-Last Ongoing WMS Test",
+    version: "2.1.0",
   });
 
-  // Registrera verktyget oavsett användare.
-  // Behörigheten kontrolleras innan order hämtas.
   server.registerTool(
     "getOngoingOrders",
     {
       description:
-        "Read-only: Hämta order från GP-Last Ongoing WMS.",
+        "Read-only: Sök order i GP-Last Ongoing WMS. " +
+        "Sök på order-ID, godsägar-ID, kundens ordernummer, " +
+        "fraktsedel eller returfraktsedel. " +
+        "Kombinera godsägar-ID och ordernummer för säker matchning. " +
+        "Om complete är false kan sökningen fortsätta " +
+        "från nextOrderIdFrom. Ingen träff betyder inte " +
+        "att ordern saknas om sökningen är ofullständig.",
+
       inputSchema: z.object({
-        orderIdFrom: z.number().int().positive(),
+        orderIdFrom: z.number().int().positive()
+          .max(2147483647)
+          .describe("Start-ID för sökningen"),
+
+        orderIdTo: z.number().int().positive()
+          .max(2147483647).optional()
+          .describe("Valfritt slut-ID"),
+
         maxOrdersToGet: z.number().int()
-          .min(1).max(100).default(10),
+          .min(1).max(50).default(10),
+
+        goodsOwnerId: z.number().int().positive()
+          .max(2147483647).optional()
+          .describe("Godsägar-ID i Ongoing"),
+
+        orderNumber: z.string().trim().min(1)
+          .max(200).optional()
+          .describe("Kundens ordernummer"),
+
+        wayBill: z.string().trim().min(1)
+          .max(200).optional()
+          .describe("Fraktsedelsnummer"),
+
+        returnWayBill: z.string().trim().min(1)
+          .max(200).optional()
+          .describe("Returfraktsedelsnummer"),
       }),
     },
-    async ({ orderIdFrom, maxOrdersToGet }) => {
+
+    async ({
+      orderIdFrom,
+      orderIdTo,
+      maxOrdersToGet,
+      goodsOwnerId,
+      orderNumber,
+      wayBill,
+      returnWayBill,
+    }) => {
+
       const props =
         getMcpAuthContext()?.props as Props | undefined;
 
@@ -46,29 +84,92 @@ function createServer() {
         };
       }
 
+      if (orderNumber && !goodsOwnerId) {
+        return {
+          isError: true,
+          content: [{
+            type: "text" as const,
+            text: "Godsägar-ID krävs vid sökning på ordernummer.",
+          }],
+        };
+      }
+
+      if (orderIdTo !== undefined &&
+          orderIdTo < orderIdFrom) {
+        return {
+          isError: true,
+          content: [{
+            type: "text" as const,
+            text: "Slut-ID får inte vara lägre än start-ID.",
+          }],
+        };
+      }
+
       try {
         if (!env.ORDERLOOKUP_TOKEN || !env.ORDERLOOKUP) {
-          throw new Error("Orderlookup är inte konfigurerad.");
+          throw new Error(
+            "Orderlookup är inte konfigurerad."
+          );
         }
 
         const url = new URL(
           "/orders",
-          "https://gplast-ongoing-orderlookup.paul-andersson.workers.dev"
+          "https://gplast-ongoing-orderlookup-test.paul-andersson.workers.dev"
         );
 
-        url.searchParams.set("orderIdFrom", String(orderIdFrom));
-        url.searchParams.set("maxOrdersToGet", String(maxOrdersToGet));
+        url.searchParams.set(
+          "orderIdFrom", String(orderIdFrom)
+        );
 
-        const response = await env.ORDERLOOKUP.fetch(url.toString(), {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${env.ORDERLOOKUP_TOKEN}`,
-            Accept: "application/json",
-          },
-        });
+        url.searchParams.set(
+          "maxOrdersToGet", String(maxOrdersToGet)
+        );
+
+        if (orderIdTo !== undefined) {
+          url.searchParams.set(
+            "orderIdTo", String(orderIdTo)
+          );
+        }
+
+        if (goodsOwnerId !== undefined) {
+          url.searchParams.set(
+            "goodsOwnerId", String(goodsOwnerId)
+          );
+        }
+
+        if (orderNumber) {
+          url.searchParams.set(
+            "orderNumber", orderNumber
+          );
+        }
+
+        if (wayBill) {
+          url.searchParams.set(
+            "wayBill", wayBill
+          );
+        }
+
+        if (returnWayBill) {
+          url.searchParams.set(
+            "returnWayBill", returnWayBill
+          );
+        }
+
+        const response = await env.ORDERLOOKUP.fetch(
+          url.toString(), {
+            method: "GET",
+            headers: {
+              Authorization:
+                `Bearer ${env.ORDERLOOKUP_TOKEN}`,
+              Accept: "application/json",
+            },
+          }
+        );
 
         if (!response.ok) {
-          throw new Error(`Orderlookup HTTP ${response.status}`);
+          throw new Error(
+            `Orderlookup HTTP ${response.status}`
+          );
         }
 
         const orders = await response.json();
@@ -79,14 +180,20 @@ function createServer() {
             text: JSON.stringify(orders),
           }],
         };
+
       } catch (error) {
-        console.error("Orderlookup failed:", String(error));
+        console.error(
+          "Orderlookup failed:",
+          error instanceof Error ? error.name : "UnknownError"
+        );
 
         return {
           isError: true,
           content: [{
             type: "text" as const,
-            text: "Orderhämtningen misslyckades. Kontrollera Worker-loggarna.",
+            text:
+              "Orderhämtningen misslyckades. " +
+              "Kontrollera Worker-loggarna.",
           }],
         };
       }
@@ -99,7 +206,11 @@ function createServer() {
 const mcpHandler = createMcpHandler(createServer);
 
 const apiHandler = {
-  fetch(request: Request, bindings: Env, ctx: ExecutionContext) {
+  fetch(
+    request: Request,
+    bindings: Env,
+    ctx: ExecutionContext
+  ) {
     return mcpHandler(request, bindings, ctx);
   },
 } satisfies ExportedHandler<Env>;
@@ -109,7 +220,11 @@ export default new OAuthProvider<Env>({
   apiRoute: "/mcp",
   authorizeEndpoint: "/authorize",
   clientRegistrationEndpoint: "/register",
-  defaultHandler: { fetch: handleAccessRequest as any },
+  defaultHandler: {
+    fetch: handleAccessRequest as any
+  },
   tokenEndpoint: "/token",
-  resourceMetadata: { resource: env.MCP_RESOURCE },
+  resourceMetadata: {
+    resource: env.MCP_RESOURCE
+  },
 });
