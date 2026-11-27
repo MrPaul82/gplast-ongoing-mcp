@@ -51,7 +51,7 @@ function createServer() {
             String(maxOrdersToGet)
           );
 
-          const response = await fetch(url.toString(), {
+          const response = await env.ORDERLOOKUP.fetch(url.toString(), {
             method: "GET",
             headers: {
               Authorization: `Bearer ${env.ORDERLOOKUP_TOKEN}`,
