@@ -4,7 +4,10 @@
   "name": "gplast-ongoing-mcp-test",
   "main": "src/index.ts",
   "compatibility_date": "2026-03-10",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
 
   "vars": {
     "MCP_RESOURCE": "https://gplast-ongoing-mcp-test.paul-andersson.workers.dev/mcp",
