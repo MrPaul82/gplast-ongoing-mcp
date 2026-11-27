@@ -7,7 +7,9 @@
   "compatibility_flags": ["nodejs_compat"],
 
   "vars": {
-    "MCP_RESOURCE": "https://gplast-ongoing-mcp.paul-andersson.workers.dev/mcp"
+    " "MCP_RESOURCE": "https://gplast-ongoing-mcp.paul-andersson.workers.dev/mcp",
+  "ALLOWED_EMAIL": "paul.andersson@gplast.se",
+  "ORDERLOOKUP_URL": "https://gplast-ongoing-orderlookup.paul-andersson.workers.dev"
   },
 
   "services": [
