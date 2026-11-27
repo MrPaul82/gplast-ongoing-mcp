@@ -179,96 +179,76 @@ export async function handleAccessRequest(
 	return new Response("Not Found", { status: 404 });
 }
 
-async function redirectToAccess(
-	request: Request,
-	env: Env,
-	stateToken: string,
-	codeChallenge: string,
-	extraHeaders: Headers = new Headers(),
-) {
-	const headers = new Headers(extraHeaders);
-	headers.set(
-		"location",
-		getUpstreamAuthorizeUrl({
-			client_id: env.ACCESS_CLIENT_ID,
-			code_challenge: codeChallenge,
-			redirect_uri: new URL("/callback", request.url).href,
-			scope: "openid email profile",
-			state: stateToken,
-			upstream_url: env.ACCESS_AUTHORIZATION_URL,
-		}),
-	);
-	return new Response(null, { headers, status: 302 });
-}
 
-/**
- * Helper to get the Access public keys from the certs endpoint
- */
-async function fetchAccessPublicKey(env: Env, kid: string) {
-	if (!env.ACCESS_JWKS_URL) {
-		throw new Error("access jwks url not provided");
-	}
-	// TODO: cache this
-	const resp = await fetch(env.ACCESS_JWKS_URL);
-	const keys = (await resp.json()) as {
-		keys: (JsonWebKey & { kid: string })[];
-	};
-	const jwk = keys.keys.filter((key) => key.kid === kid)[0];
-	const key = await crypto.subtle.importKey(
-		"jwk",
-		jwk,
-		{
-			hash: "SHA-256",
-			name: "RSASSA-PKCS1-v1_5",
-		},
-		false,
-		["verify"],
-	);
-	return key;
-}
-
-/**
- * Parse a JWT into its respective pieces. Does not do any validation other than form checking.
- */
-function parseJWT(token: string) {
-	const tokenParts = token.split(".");
-
-	if (tokenParts.length !== 3) {
-		throw new Error("token must have 3 parts");
-	}
-
-	return {
-		data: `${tokenParts[0]}.${tokenParts[1]}`,
-		header: JSON.parse(Buffer.from(tokenParts[0], "base64url").toString()),
-		payload: JSON.parse(Buffer.from(tokenParts[1], "base64url").toString()),
-		signature: tokenParts[2],
-	};
-}
-
-/**
- * Validates the provided token using the Access public key set
- */
 async function verifyToken(env: Env, token: string) {
-	const jwt = parseJWT(token);
-	const key = await fetchAccessPublicKey(env, jwt.header.kid);
+    const jwt = parseJWT(token);
 
-	const verified = await crypto.subtle.verify(
-		"RSASSA-PKCS1-v1_5",
-		key,
-		Buffer.from(jwt.signature, "base64url"),
-		Buffer.from(jwt.data),
-	);
+    if (jwt.header.alg !== "RS256" ||
+        typeof jwt.header.kid !== "string") {
+        throw new Error("Invalid JWT header");
+    }
 
-	if (!verified) {
-		throw new Error("failed to verify token");
-	}
+    const key = await fetchAccessPublicKey(
+        env, jwt.header.kid
+    );
 
-	const claims = jwt.payload;
-	const now = Math.floor(Date.now() / 1000);
-	// Validate expiration
-	if (claims.exp < now) {
-		throw new Error("expired token");
-	}
+    const verified = await crypto.subtle.verify(
+        "RSASSA-PKCS1-v1_5",
+        key,
+        Buffer.from(jwt.signature, "base64url"),
+        Buffer.from(jwt.data),
+    );
 
-	return claims;
+    if (!verified) {
+        throw new Error("Invalid token signature");
+    }
+
+    const claims = jwt.payload;
+    const now = Math.floor(Date.now() / 1000);
+
+    if (!Number.isFinite(claims.exp) ||
+        claims.exp <= now) {
+        throw new Error("Expired or invalid token");
+    }
+
+    if (claims.nbf !== undefined &&
+        (!Number.isFinite(claims.nbf) ||
+        claims.nbf > now)) {
+        throw new Error("Token not yet valid");
+    }
+
+    const issuer = (
+        env as Env & { ACCESS_ISSUER?: string }
+    ).ACCESS_ISSUER;
+
+    if (!issuer || claims.iss !== issuer) {
+        throw new Error("Invalid token issuer");
+    }
+
+    const audience = Array.isArray(claims.aud)
+        ? claims.aud
+        : [claims.aud];
+
+    if (!audience.includes(env.ACCESS_CLIENT_ID)) {
+        throw new Error("Invalid token audience");
+    }
+
+    if ((audience.length > 1 ||
+        claims.azp !== undefined) &&
+        claims.azp !== env.ACCESS_CLIENT_ID) {
+        throw new Error("Invalid authorized party");
+    }
+
+    if (typeof claims.email !== "string" ||
+        claims.email.trim().toLowerCase() !==
+        env.ALLOWED_EMAIL.trim().toLowerCase()) {
+        throw new Error("Unauthorized email");
+    }
+
+    if (typeof claims.sub !== "string" ||
+        !claims.sub) {
+        throw new Error("Invalid token subject");
+    }
+
+    return claims;
 }
