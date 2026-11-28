@@ -903,10 +903,22 @@ export async function fetchUpstreamAuthToken(params: {
 		body: data.toString(),
 	});
 
+	const location = response.headers.get("Location");
+	let redirectUrl: URL | null = null;
+	if (location) {
+		try {
+			redirectUrl = new URL(location, tokenUrl);
+		} catch {
+			// Invalid Location header; do not log its raw value.
+		}
+	}
+
 	console.log("OAuth token response:", {
 		status: response.status,
 		redirected: response.redirected,
-		hasLocation: Boolean(response.headers.get("Location")),
+		hasLocation: Boolean(location),
+		redirectHost: redirectUrl?.hostname ?? null,
+		redirectPath: redirectUrl?.pathname ?? null,
 		contentType: response.headers.get("Content-Type"),
 	});
 
